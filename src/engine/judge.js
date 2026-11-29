@@ -52,7 +52,6 @@ const EVIDENCE_TOTAL_CAP = 9000
 
 function evidenceWindows(text) {
   const s = String(text || '')
-  if (s.length <= 4000) return [s]
   const n = Math.min(EVIDENCE_MAX_WINDOWS, Math.max(2, Math.ceil(s.length / EVIDENCE_WINDOW)))
   const win = Math.min(EVIDENCE_WINDOW, Math.floor(s.length / n))
   if (n <= 1 || win <= 0) return [s.slice(0, EVIDENCE_WINDOW)]
@@ -78,31 +77,26 @@ const EVIDENCE_PROMPT = (step, acc, i, n, window) => [
 
 /** 长产出 → 分块并行摘录证据；返回可注入判定 prompt 的证据块。 */
 async function collectEvidence(cfg, jm, step, output, signal, _chat) {
+  if (String(output || '').length <= 4000) return null   // 短输出走原路径
   const acc = step.acceptance || {}
   const windows = evidenceWindows(output)
-  if (windows.length === 1 && String(output).length <= 4000) return null   // 短输出走原路径
   const results = await Promise.all(windows.map((w, i) =>
     _chat(cfg, jm, [{ role: 'user', content: EVIDENCE_PROMPT(step, acc, i, windows.length, w) }],
-      cfg.judgeTimeoutMs, signal).catch(() => null)
+      cfg.judgeTimeoutMs, signal).then(r => {
+        const t = typeof r === 'string' ? r : r?.content
+        return String(t || '').trim()
+      }).catch(() => '')
   ))
-  const okIdx = results.map((r, i) => ({ r, i })).filter(x => {
-    const t = typeof x.r === 'string' ? x.r : x.r?.content
-    return String(t || '').trim()
-  })
   // 全部摘录失败 → 退回截断原文（总比交给裁判一堆"证据缺失"标记强）
-  if (!okIdx.length) return null
-  const parts = []
-  results.forEach((r, i) => {
-    const t = typeof r === 'string' ? r : r?.content
-    const s = String(t || '').trim()
-    if (!s) { parts.push(`（第${i + 1}片段摘录失败，证据不完整）`); return }
-    parts.push(`── 片段 ${i + 1}/${windows.length} ──\n${s}`)
-  })
-  let blob = parts.join('\n')
-  if (blob.length > EVIDENCE_TOTAL_CAP) blob = blob.slice(0, EVIDENCE_TOTAL_CAP) + '\n…[证据摘录超预算截断]'
+  if (!results.some(Boolean)) return null
+  const failed = results.filter(s => !s).length
+  const blob = results.map((s, i) => s
+    ? `── 片段 ${i + 1}/${windows.length} ──\n${s}`
+    : `（第${i + 1}片段摘录失败，证据不完整）`).join('\n')
+  const capped = blob.length > EVIDENCE_TOTAL_CAP ? blob.slice(0, EVIDENCE_TOTAL_CAP) + '\n…[证据摘录超预算截断]' : blob
   return [
-    `【执行结果证据——长产出已分 ${windows.length} 块并行摘录${okIdx.length < windows.length ? `（${windows.length - okIdx.length} 块摘录失败）` : ''}，覆盖全文各段】`,
-    blob,
+    `【执行结果证据——长产出已分 ${windows.length} 块并行摘录${failed ? `（${failed} 块摘录失败）` : ''}，覆盖全文各段】`,
+    capped,
     '核对规则：硬性要求的每一条都必须能在上面证据中找到原文支持才算满足；证据中找不到支持的条目按不满足处理。',
   ].join('\n')
 }

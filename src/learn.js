@@ -101,13 +101,8 @@ if (has('--accept')) {
     // 末行无换行时先补一个——否则新 JSON 粘连旧行尾，产出一条永久损坏的 JSONL 行
     let prefix = ''
     try {
-      if (fs.existsSync(outFile) && fs.statSync(outFile).size > 0) {
-        const fd = fs.openSync(outFile, 'r')
-        const last = Buffer.alloc(1)
-        fs.readSync(fd, last, 0, 1, fs.statSync(outFile).size - 1)
-        fs.closeSync(fd)
-        if (last[0] !== 0x0a) prefix = '\n'
-      }
+      if (fs.existsSync(outFile) && fs.statSync(outFile).size > 0 &&
+          fs.readFileSync(outFile).subarray(-1)[0] !== 0x0a) prefix = '\n'
     } catch { /* 读不到就不补，appendFileSync 自身会报错 */ }
     fs.appendFileSync(outFile, prefix + accepted.join('\n') + '\n')
   }

@@ -27,6 +27,9 @@ const { dispatch } = await import('./engine/dispatch.js')
 const { packRoots } = await import('./engine/domain-pack.js')
 
 function arg(name, dflt) {
+  // 支持 --name=value（多词值的正解）和 --name value 两种形式
+  const eq = process.argv.find(a => a.startsWith(name + '='))
+  if (eq !== undefined) return eq.slice(name.length + 1)
   const i = process.argv.indexOf(name)
   return i >= 0 && process.argv[i + 1] !== undefined ? process.argv[i + 1] : dflt
 }
@@ -34,13 +37,14 @@ const has = (n) => process.argv.includes(n)
 const json = has('--json')
 
 const VALUE_FLAGS = ['--context', '--max-steps', '--planner', '--criteria', '--checklist', '--pack', '--keys', '--stats', '--mode']
-// 逐 token 消费：带值 flag 跳过其值（值可以含空格的多个 argv token 时，
-// 只跳一个仍会漏——但引号包裹的多词是单 token，引号不包的多词本来就该用 --context="..."）
 const rest = []
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i]
   if (a.startsWith('--')) {
-    if (VALUE_FLAGS.includes(a) && i + 1 < process.argv.length && !process.argv[i + 1].startsWith('--')) i++
+    const eq = a.indexOf('=')
+    const flag = eq > 0 ? a.slice(0, eq) : a
+    // --name=value 自带值不再消费下一 token；--name value 消费一个
+    if (eq < 0 && VALUE_FLAGS.includes(flag) && i + 1 < process.argv.length && !process.argv[i + 1].startsWith('--')) i++
     continue
   }
   rest.push(a)

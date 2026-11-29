@@ -161,13 +161,11 @@ export async function dispatch(cfg, goal, context, maxSteps, signal, onProgress,
   // ---- dry run：只出计划不执行（MCP 宿主拿去给用户确认后再正式调用）----
   if (opts.dryRun) {
     activePack = null
-    const planOut = { ...plan }
-    delete planOut._checklistText
     const dry = {
       ok: true, dryRun: true, stage: 'plan',
       plannerModel: plan.plannerModel, matchMode: plan.matchMode,
       summary: plan.summary, ...(plan.plannerError ? { plannerError: plan.plannerError } : {}),
-      plan: planOut,
+      plan: planPublic(plan),
       ...(planRetry ? { planRetry } : {}),
       ...(checks && checks.skipped !== true ? { planChecks: checks } : {}),
       ...(planGate ? { planGate } : {}),

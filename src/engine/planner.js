@@ -49,6 +49,21 @@ export function sanitizeCandidates(raw, cfg) {
   return seen.slice(0, cfg.candidatesPerStep)
 }
 
+/** step 公共字段归一化：id/title/input/acceptance/needs + pack 零件绑定。
+ *  makePlan 与 sanitizePlanSteps 共用——两条路径产出的 step 形状必须一致。 */
+function baseStep(raw, i, cfg, pack) {
+  const needs = normalizeNeeds(raw.needs || raw.requirements, cfg)
+  const st = {
+    id: String(raw.id || `s${i + 1}`),
+    title: String(raw.title || raw.input || `step ${i + 1}`).slice(0, 120),
+    input: String(raw.input || raw.goal || ''),
+    acceptance: normalizeAcceptance(raw.acceptance),
+    needs,
+  }
+  if (pack && !pack.empty) bindPart(st, raw, pack)
+  return st
+}
+
 /** pack 步骤字段归一化：part 绑定 / 拒选 / 自由拆分原因 / must_have 合入 */
 function bindPart(step, raw, pack) {
   const usable = new Map((pack.parts || []).filter(p => !p.incomplete).map(p => [p.id, p]))
@@ -141,18 +156,10 @@ export async function makePlan(cfg, goal, context, maxSteps, signal, deps = {}) 
       const plan = extractJson(text)
       if (!plan || !Array.isArray(plan.steps) || plan.steps.length === 0) { lastErr = new Fail('malformed', 'planner output not JSON steps'); continue }
       const steps = plan.steps.slice(0, maxSteps).map((s, i) => {
-        const needs = normalizeNeeds(s.needs || s.requirements, cfg)
-        const st = {
-          id: String(s.id || `s${i + 1}`),
-          title: String(s.title || s.input || `step ${i + 1}`).slice(0, 120),
-          input: String(s.input || s.goal || ''),
-          acceptance: normalizeAcceptance(s.acceptance),
-          needs,
-        }
-        if (packOn) bindPart(st, s, pack)
+        const st = baseStep(s, i, cfg, packOn ? pack : null)
         st.candidates = cfg.matchMode === 'legacy'
           ? sanitizeCandidates(s.candidates || s.models, cfg).map(id => ({ id, effort: null, score: 0, why: 'legacy-planner-choice' }))
-          : (pickStepCandidates(cfg, needs, { exclude: [pm], catalog, stats }) || [])
+          : (pickStepCandidates(cfg, st.needs, { exclude: [pm], catalog, stats }) || [])
         return st
       }).filter(s => s.input && s.candidates.length)
       if (!steps.length) { lastErr = new Fail('malformed', 'no usable steps in plan'); continue }
@@ -188,15 +195,8 @@ export function sanitizePlanSteps(steps, cfg, deps = {}) {
   const exclude = deps.exclude ? [deps.exclude] : []
   return (Array.isArray(steps) ? steps : []).map((s, i) => {
     const raw = s && typeof s === 'object' ? s : {}
-    const needs = normalizeNeeds(raw.needs || raw.requirements, cfg)
-    const st = {
-      id: String(raw.id || `s${i + 1}`),
-      title: String(raw.title || raw.input || `step ${i + 1}`).slice(0, 120),
-      input: String(raw.input || raw.goal || ''),
-      acceptance: normalizeAcceptance(raw.acceptance),
-      needs,
-    }
-    if (packOn) bindPart(st, raw, pack)
+    const st = baseStep(raw, i, cfg, packOn ? pack : null)
+    const needs = st.needs
     // 宿主给的候选：字符串或 {id,effort} 都收，过 refAllowed 后截断
     let cands = (Array.isArray(raw.candidates) ? raw.candidates : [])
       .map(c => {
