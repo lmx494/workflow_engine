@@ -16,6 +16,7 @@
  */
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
+import fs from 'node:fs'
 import readline from 'node:readline'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -27,7 +28,10 @@ const { packRoots } = await import('./engine/domain-pack.js')
 
 // ---- 配置（env 驱动，MCP 宿主没有 CLI 参数）----
 let fileCfg = {}
-try { fileCfg = JSON.parse((await import('node:fs')).readFileSync(path.join(ROOT, 'wfe.config.json'), 'utf8')) } catch { /* 无配置文件用默认 */ }
+try { fileCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'wfe.config.json'), 'utf8')) } catch { /* 无配置文件用默认 */ }
+// serverInfo.version 跟随 package.json——发版只改一处，不再手漂
+let pkgVersion = '0.0.0'
+try { pkgVersion = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || pkgVersion } catch { /* keep */ }
 const raw = { ...fileCfg }
 if (process.env.WFE_MODE) raw.matchMode = process.env.WFE_MODE
 if (process.env.WFE_JUDGE === '0') raw.judge = false
@@ -64,7 +68,7 @@ async function handle(msg) {
     reply(id, {
       protocolVersion: params?.protocolVersion || '2025-06-18',
       capabilities: { tools: {} },
-      serverInfo: { name: 'workflow-engine', version: '0.1.0' },
+      serverInfo: { name: 'workflow-engine', version: pkgVersion },
     })
     return
   }

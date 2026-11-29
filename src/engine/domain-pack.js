@@ -461,7 +461,7 @@ export function executorInject(pack, partId) {
     `3. 写前 mistake_search(part="${p.id}") 看这个零件踩过什么坑。`,
     '4. 任何查不到的事实：在产物注释里写 `/* 未定义：待说明书 */`，不许用记忆补数。',
     artifactOf(pack).deliverable,
-    '6. 若调用/引用前面零件的产物，必须先在上游输出的原文里核对契约，禁止凭印象。',
+    '5. 若调用/引用前面零件的产物，必须先在上游输出的原文里核对契约，禁止凭印象。',
   )
   return clip(lines.filter(Boolean).join('\n'), BUDGET.executorContract)
 }

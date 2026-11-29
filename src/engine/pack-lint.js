@@ -70,6 +70,7 @@ export function lintPack(root, opt = {}) {
   /* ---------- 逐零件检查 ---------- */
   const seenIds = new Set()
   const referenced = new Set()   // 所有 [编号] 引用
+  const kbIds = new Set(pack.knowledge.map(k => k.id))   // manual 条目 id 全集
   for (const p of pack.parts) {
     const pf = `catalog.yml#${p.id}`
     if (seenIds.has(p.id)) issues.push(issue('ERROR', pf, `零件 id "${p.id}" 重复声明`))
@@ -82,6 +83,12 @@ export function lintPack(root, opt = {}) {
     if (!p.interface?.input || !p.interface?.output) issues.push(issue('WARN', pf, '缺 interface input/output——总装对齐检查跳过此零件'))
     if (!p.must_have?.length) issues.push(issue('WARN', pf, '缺 must_have——验收退化为裁判主观判断'))
     for (const r of p.missingRefs || []) issues.push(issue('ERROR', pf, `must_have 引用的手册条目 [${r}] 不存在（空头支票）`, `在 parts/${p.id}/manual/ 补条目或删引用`))
+    // api 签名里的 [编号] 同样要核存在性——missingRefs 只算 must_have，api 是漏检面
+    for (const a of p.api || []) {
+      for (const m of String(a).matchAll(/\[([^\]\[§<>]{2,30})\]/g)) {
+        if (!kbIds.has(m[1])) issues.push(issue('WARN', pf, `api 引用的手册条目 [${m[1]}] 不存在`, '补 manual 条目或删引用——裁判会按"无法核对"处理'))
+      }
+    }
     if (p.incomplete) {
       const reasons = []
       if (p.missingRefs?.length) reasons.push(`missingRefs:${p.missingRefs.join(',')}`)

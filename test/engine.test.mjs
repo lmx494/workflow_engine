@@ -55,6 +55,10 @@ test('config: provider.models 白名单过滤', () => {
   assert.equal(refAllowed(cfg, 'deepseek/deepseek-chat'), true)
   assert.equal(refAllowed(cfg, 'deepseek/not-in-list'), false)
   assert.equal(refAllowed(cfg, 'local/anything'), true)   // local 未声明 models = 不限制
+  // 幽灵 provider 前缀：首段不是已配置 provider 的带斜杠 ref 一律拒（防兜底成 local 模型名必 404）
+  assert.equal(refAllowed(cfg, 'ghostprovider/some-model'), false)
+  assert.equal(refAllowed(cfg, 'qodercn/qfmodel'), false)  // 网关命名空间裸写也拒——须写 local/ 全名
+  assert.equal(refAllowed(cfg, 'baremodel'), true)         // 裸单段 id 仍走 defaultProvider
 })
 
 test('config: keys 文件补 apiKey', () => {

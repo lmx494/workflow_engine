@@ -11,7 +11,7 @@
 import { chat as defaultChat } from './channel.js'
 import { loadCatalog } from './model-catalog.js'
 import { loadStats, recordAttempts } from './stats.js'
-import { makePlan, planChecks } from './planner.js'
+import { makePlan, planChecks, sanitizePlanSteps } from './planner.js'
 import { runStep } from './executor.js'
 import { judgeStep } from './judge.js'
 import { loadPackFor } from './domain-pack.js'
@@ -52,6 +52,8 @@ export async function dispatch(cfg, goal, context, maxSteps, signal, onProgress,
       p._checklistText = (tk && pack.checklists[tk]) || Object.values(pack.checklists || {})[0] || ''
     }
   }
+  // _checklistText 是 planChecks 的内部燃料，不进持久化文档（dryRun/abort 同规则）
+  const planPublic = (p) => { const o = { ...p }; delete o._checklistText; return o }
   let plan = await makePlan(cfg, goal, context, maxSteps, signal, planDeps)
   // 记录 planner 实际用的 checklist（覆盖检查要对照同一份清单）
   attachChecklist(plan)
@@ -97,7 +99,7 @@ export async function dispatch(cfg, goal, context, maxSteps, signal, onProgress,
           reason: String(decision.reason || '用户中止'),
           plannerModel: plan.plannerModel, matchMode: plan.matchMode,
           summary: plan.summary, ...(plan.plannerError ? { plannerError: plan.plannerError } : {}),
-          plan, results: [],
+          plan: planPublic(plan), results: [],
           ...(planRetry ? { planRetry } : {}),
           ...(checks && checks.skipped !== true ? { planChecks: checks } : {}),
           ...(rejects.length ? { planGate: { rejects } } : {}),
@@ -106,7 +108,22 @@ export async function dispatch(cfg, goal, context, maxSteps, signal, onProgress,
         return aborted
       }
       if (action === 'edit' && Array.isArray(decision.plan?.steps) && decision.plan.steps.length) {
-        plan = decision.plan
+        // 宿主改过的 plan 必须重新归一化——裸 steps 可能缺 candidates/needs，
+        // 不补齐 runStep 会 TypeError。全被过滤 = 等同否决，回灌重拆。
+        const fixed = sanitizePlanSteps(decision.plan.steps, cfg, {
+          catalog, stats, pack, exclude: plan.plannerModel,
+        })
+        if (!fixed.length) {
+          const fb = '编辑后的计划没有可执行步骤（缺 input 或无合法候选模型），请重新考虑拆分'
+          rejects.push(fb)
+          onProgress?.(`plan edit produced no usable steps — replanning`)
+          const retryDeps = { ...planDeps, criteria: [opts.criteria, `【用户编辑后的计划不可用】${fb}\n请修正后重新拆分。`].filter(Boolean).join('\n') }
+          plan = await makePlan(cfg, goal, context, maxSteps, signal, retryDeps)
+          attachChecklist(plan)
+          checks = planChecks(pack, plan)
+          continue
+        }
+        plan = { ...decision.plan, steps: fixed }
         attachChecklist(plan)
         checks = planChecks(pack, plan)
         break
@@ -128,7 +145,7 @@ export async function dispatch(cfg, goal, context, maxSteps, signal, onProgress,
           ok: false, aborted: true, stage: 'plan-gate',
           reason: '计划闸门连续否决 5 次，自动中止',
           plannerModel: plan.plannerModel, matchMode: plan.matchMode,
-          summary: plan.summary, plan, results: [],
+          summary: plan.summary, plan: planPublic(plan), results: [],
           ...(planRetry ? { planRetry } : {}),
           ...(checks && checks.skipped !== true ? { planChecks: checks } : {}),
           planGate: { rejects },
@@ -190,10 +207,7 @@ export async function dispatch(cfg, goal, context, maxSteps, signal, onProgress,
           ...(planGate ? { planGate } : {}),
           results,
         }
-        failed.runFile = persistRun(cfg, {
-          goal, context, packName: pack?.name || '', packRoot: pack?.root || '',
-          plannerModel: plan.plannerModel, matchMode: plan.matchMode,
-        }, failed)
+        failed.runFile = persistRun(cfg, archiveMeta, failed)
         return failed
       }
       upstream[step.id] = r.output
@@ -208,9 +222,6 @@ export async function dispatch(cfg, goal, context, maxSteps, signal, onProgress,
     ...(planGate ? { planGate } : {}),
     results,
   }
-  done.runFile = persistRun(cfg, {
-    goal, context, packName: pack?.name || '', packRoot: pack?.root || '',
-    plannerModel: plan.plannerModel, matchMode: plan.matchMode,
-  }, done)
+  done.runFile = persistRun(cfg, archiveMeta, done)
   return done
 }

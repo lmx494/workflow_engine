@@ -34,8 +34,17 @@ const has = (n) => process.argv.includes(n)
 const json = has('--json')
 
 const VALUE_FLAGS = ['--context', '--max-steps', '--planner', '--criteria', '--checklist', '--pack', '--keys', '--stats', '--mode']
-const rest = process.argv.slice(2).filter((a, i, arr) =>
-  !a.startsWith('--') && !VALUE_FLAGS.includes(arr[i - 1]))
+// 逐 token 消费：带值 flag 跳过其值（值可以含空格的多个 argv token 时，
+// 只跳一个仍会漏——但引号包裹的多词是单 token，引号不包的多词本来就该用 --context="..."）
+const rest = []
+for (let i = 2; i < process.argv.length; i++) {
+  const a = process.argv[i]
+  if (a.startsWith('--')) {
+    if (VALUE_FLAGS.includes(a) && i + 1 < process.argv.length && !process.argv[i + 1].startsWith('--')) i++
+    continue
+  }
+  rest.push(a)
+}
 const goal = rest.join(' ').trim()
 
 if (!goal || has('--help') || has('-h')) {
@@ -122,13 +131,17 @@ const onPlan = interactive ? async ({ plan, checks, plannerModel, matchMode, pac
   if (checks && checks.skipped !== true) {
     console.error(checks.ok === false ? `\n计划检查未过: ${checks.critique || ''}` : '\n计划检查: 通过')
   }
-  const ans = (await gateRl.question('[y] 执行  [n] 重新拆分（可附反馈）  [q] 中止 > ')).trim().toLowerCase()
-  if (ans === 'q') return { action: 'abort', reason: '用户在计划闸门中止' }
-  if (ans === 'n' || ans === 'r') {
-    const fb = (await gateRl.question('否决反馈（直接回车=无反馈重拆）: ')).trim()
-    return { action: 'reject', feedback: fb }
+  // 输入校验：y/空回车=执行，n/r=重拆，q=中止；其他输入重问，不再" typo 即批准"
+  for (;;) {
+    const ans = (await gateRl.question('[y] 执行  [n] 重新拆分（可附反馈）  [q] 中止 > ')).trim().toLowerCase()
+    if (ans === 'q') return { action: 'abort', reason: '用户在计划闸门中止' }
+    if (ans === 'n' || ans === 'r') {
+      const fb = (await gateRl.question('否决反馈（直接回车=无反馈重拆）: ')).trim()
+      return { action: 'reject', feedback: fb }
+    }
+    if (ans === '' || ans === 'y' || ans === 'yes') return { action: 'approve' }
+    console.error('  请输入 y / n / q')
   }
-  return { action: 'approve' }
 } : undefined
 
 const result = await dispatch(cfg, goal, String(arg('--context', '')), maxSteps, undefined, onProgress,

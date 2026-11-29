@@ -67,6 +67,12 @@ export function recordAttempts(cfg, attempts) {
   }
   doc.generated_at = new Date().toISOString()
   doc.source = [doc.source && doc.source !== 'attempts' ? doc.source : null, 'attempts'].filter(Boolean).join('+')
-  try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(doc, null, 2)) } catch { /* 只读目录时静默跳过 */ }
+  try {
+    fs.mkdirSync(path.dirname(p), { recursive: true })
+    // tmp+rename 原子写：进程在写一半被杀也不会留下截断的 stats.json
+    const tmp = `${p}.tmp-${process.pid}`
+    fs.writeFileSync(tmp, JSON.stringify(doc, null, 2))
+    fs.renameSync(tmp, p)
+  } catch { /* 只读目录时静默跳过 */ }
   return doc
 }

@@ -40,9 +40,16 @@ export function normalizeNeeds(raw, cfg = {}) {
   }
 }
 
-/** ref 是否可用：能解析到 provider 且在 provider.models 白名单内（若声明了） */
+/** ref 是否可用：能解析到 provider 且在 provider.models 白名单内（若声明了）。
+ *  带斜杠的 ref 首段必须是已配置 provider——否则 'deepseek/x' 会被
+ *  resolveModelRef 兜底成 defaultProvider 的模型名发出去，必 404 白烧候选
+ *  （2026-11-26 run 存档实锤）。裸单段 id（无 /）才走 defaultProvider 兜底；
+ *  网关命名空间模型请写全 'local/qodercn/qfmodel'。 */
 export function refAllowed(cfg, ref) {
-  const r = resolveModelRef(cfg, ref)
+  const s = String(ref || '').trim()
+  if (!s) return false
+  if (s.includes('/') && !cfg.providers.some(p => p.id === s.split('/')[0])) return false
+  const r = resolveModelRef(cfg, s)
   if (!r) return false
   if (r.provider.models && !r.provider.models.includes(r.model)) return false
   return true

@@ -33,7 +33,7 @@ const json = has('--json')
 let fileCfg = {}
 try { fileCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'wfe.config.json'), 'utf8')) } catch { /* none */ }
 const raw = { ...fileCfg }
-if (arg('--model')) { raw.learnModel = arg('--model'); raw.plannerFallback = raw.plannerFallback }
+if (arg('--model')) raw.learnModel = arg('--model')
 if (arg('--stats')) raw.statsFile = arg('--stats')
 let cfg = mergeConfig(raw)
 cfg.packsDir = cfg.packsDir || path.join(ROOT, 'packs')
@@ -98,7 +98,18 @@ if (has('--accept')) {
     } catch { skipped.push({ line: line.slice(0, 60), missing: ['JSON'] }) }
   }
   if (accepted.length) {
-    fs.appendFileSync(outFile, accepted.join('\n') + '\n')
+    // 末行无换行时先补一个——否则新 JSON 粘连旧行尾，产出一条永久损坏的 JSONL 行
+    let prefix = ''
+    try {
+      if (fs.existsSync(outFile) && fs.statSync(outFile).size > 0) {
+        const fd = fs.openSync(outFile, 'r')
+        const last = Buffer.alloc(1)
+        fs.readSync(fd, last, 0, 1, fs.statSync(outFile).size - 1)
+        fs.closeSync(fd)
+        if (last[0] !== 0x0a) prefix = '\n'
+      }
+    } catch { /* 读不到就不补，appendFileSync 自身会报错 */ }
+    fs.appendFileSync(outFile, prefix + accepted.join('\n') + '\n')
   }
   const report = { packRoot, outFile, accepted: accepted.length, skipped }
   if (json) { console.log(JSON.stringify(report, null, 2)) } else {

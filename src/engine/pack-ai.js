@@ -95,7 +95,7 @@ export async function aiLintPack(cfg, root, deps = {}) {
   const raw = await _chat(cfg, model, [
     { role: 'system', content: SYSTEM },
     { role: 'user', content: user },
-  ], cfg.learnTimeoutMs || cfg.judgeTimeoutMs || cfg.judgeTimeoutMs)
+  ], cfg.learnTimeoutMs || cfg.judgeTimeoutMs)
 
   // 解析：容忍 markdown 代码块包裹；逐对象校验 level/file/msg
   let text = String(raw || '').trim()

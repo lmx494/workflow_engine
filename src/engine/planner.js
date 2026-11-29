@@ -174,6 +174,49 @@ export async function makePlan(cfg, goal, context, maxSteps, signal, deps = {}) 
 }
 
 /**
+ * 计划闸门 edit 路径：宿主改过的 plan.steps 重新归一化。
+ * 宿主给的 step 可能缺 candidates/needs/acceptance——不补齐 runStep 会崩
+ * （step.candidates.slice 对 undefined 抛 TypeError）。
+ * 已给的合法 candidates 保留（过 refAllowed 白名单）；缺失/全非法才重新选模。
+ * 返回过滤后的 steps（无 input 或无候选的丢弃）。
+ */
+export function sanitizePlanSteps(steps, cfg, deps = {}) {
+  const pack = deps.pack || null
+  const packOn = !!(pack && !pack.empty)
+  const catalog = deps.catalog || {}
+  const stats = deps.stats !== undefined ? deps.stats : null
+  const exclude = deps.exclude ? [deps.exclude] : []
+  return (Array.isArray(steps) ? steps : []).map((s, i) => {
+    const raw = s && typeof s === 'object' ? s : {}
+    const needs = normalizeNeeds(raw.needs || raw.requirements, cfg)
+    const st = {
+      id: String(raw.id || `s${i + 1}`),
+      title: String(raw.title || raw.input || `step ${i + 1}`).slice(0, 120),
+      input: String(raw.input || raw.goal || ''),
+      acceptance: normalizeAcceptance(raw.acceptance),
+      needs,
+    }
+    if (packOn) bindPart(st, raw, pack)
+    // 宿主给的候选：字符串或 {id,effort} 都收，过 refAllowed 后截断
+    let cands = (Array.isArray(raw.candidates) ? raw.candidates : [])
+      .map(c => {
+        const id = String(typeof c === 'string' ? c : c?.id || '').trim()
+        if (!id || !refAllowed(cfg, id) || exclude.includes(id)) return null
+        const effort = cfg.useEffort && c && typeof c === 'object' && typeof c.effort === 'string' ? c.effort : null
+        return { id, effort, score: 0, why: 'host-edit' }
+      })
+      .filter(Boolean)
+    if (!cands.length) {
+      cands = cfg.matchMode === 'legacy'
+        ? sanitizeCandidates(raw.candidates || raw.models, cfg).map(id => ({ id, effort: null, score: 0, why: 'legacy-planner-choice' }))
+        : (pickStepCandidates(cfg, needs, { exclude, catalog, stats }) || [])
+    }
+    st.candidates = cands.slice(0, cfg.candidatesPerStep)
+    return st
+  }).filter(s => s.input && s.candidates.length)
+}
+
+/**
  * 计划级检查（pack on 且 >1 步）：覆盖 + 接口对齐。
  * 返回 { ok, coverage, interfaces, critique? }——critique 给重拆用。
  */

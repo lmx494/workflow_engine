@@ -135,15 +135,17 @@ function resolveChain(names, cat, selfId) {
   return out
 }
 
-const cache = { at: 0, catalog: null, source: 'none' }
+const cache = { at: 0, catalog: null, source: 'none', key: '' }
 
 /** 拉实时目录；失败退回 SNAPSHOT。source 标记数据来源，供调用方在结果里如实上报。
  *  v1 多 provider：能力表只对 catalog provider（defaultProvider，通常 local 网关）有意义——
- *  直连官方 API 没有富元数据（定价/模态/reasoning），dynamic 模式主要服务 local 池。 */
+ *  直连官方 API 没有富元数据（定价/模态/reasoning），dynamic 模式主要服务 local 池。
+ *  缓存按 provider.id+baseUrl 分键：TTL 内切 defaultProvider 不会吃到旧 provider 的能力表。 */
 export async function loadCatalog(cfg, fs, ttlMs = 10 * 60_000) {
-  if (cache.catalog && Date.now() - cache.at < ttlMs) return cache.catalog
+  const provider = (cfg.providers || []).find(p => p.id === cfg.defaultProvider) || (cfg.providers || [])[0]
+  const cacheKey = provider ? `${provider.id}|${provider.baseUrl}` : ''
+  if (cache.catalog && cache.key === cacheKey && Date.now() - cache.at < ttlMs) return cache.catalog
   try {
-    const provider = (cfg.providers || []).find(p => p.id === cfg.defaultProvider) || (cfg.providers || [])[0]
     if (!provider) throw new Error('no provider')
     const key = providerKey(cfg, provider)
     const res = await fetch(`${provider.baseUrl}/models`, { headers: key ? { authorization: `Bearer ${key}` } : {} })
@@ -152,10 +154,10 @@ export async function loadCatalog(cfg, fs, ttlMs = 10 * 60_000) {
     const cat = {}
     for (const m of (j?.data || [])) cat[m.id] = { name: m.name ?? m.id, input: m.input, efforts: m.reasoning?.openai_efforts ?? null, def: m.reasoning?.default ?? null, description: m.description ?? null }
     if (!Object.keys(cat).length) throw new Error('empty /models')
-    cache.catalog = cat; cache.at = Date.now(); cache.source = 'live'
+    cache.catalog = cat; cache.at = Date.now(); cache.source = 'live'; cache.key = cacheKey
     return cat
   } catch {
-    cache.catalog = SNAPSHOT; cache.at = Date.now(); cache.source = 'snapshot'
+    cache.catalog = SNAPSHOT; cache.at = Date.now(); cache.source = 'snapshot'; cache.key = cacheKey
     return SNAPSHOT
   }
 }
