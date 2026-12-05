@@ -118,7 +118,7 @@ model 引用格式 `<providerId>/<modelName>`，路由表按 task 类型排优�
 ## 测试
 
 ```bash
-node --test test/    # 28 组离线测试，全假 chat 零网关
+npm test             # 33 项离线测试，全假 chat 零网关（Node 26 不再接受目录参数，故用 npm script）
 ```
 
 ## 路线图（简）
